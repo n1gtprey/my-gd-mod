@@ -1,0 +1,11 @@
+{
+    "geode": "6.2.0",
+    "gd": {
+        "android": "2.2091"
+    },
+    "version": "v1.0.0",
+    "id": "n1gtprey.my-gd-mod",
+    "name": "My GD Mod",
+    "developer": "n1gtprey",
+    "description": "Starter mod: adds a button to the main menu."
+}
