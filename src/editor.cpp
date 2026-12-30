@@ -18,7 +18,7 @@ namespace autodeco {
 namespace {
 
 // Channels 981-986 colour the decoration. 987-990 remember the level's old colours.
-constexpr int kFirstChannel = TopGlow - 1;
+constexpr int kFirstChannel = TopCore;
 constexpr int kLastDecoChannel = Fill;
 constexpr int kFirstBackup = 987;
 constexpr int kLastChannel = 990;
@@ -42,10 +42,10 @@ bool isDecoObject(GameObject* object) {
     }
 }
 
-// Invisible blocks, invisible spikes and the editor's special collision blocks.
+// Invisible blocks, invisible spikes, start positions and special collision blocks.
 bool isIgnored(int id) {
     static std::unordered_set<int> const ids{
-        144, 145, 146, 147, 204, 205, 206, 459, 673, 674, 1340, 1343, 1755, 1813, 1829, 1859, 2866
+        31, 144, 145, 146, 147, 204, 205, 206, 459, 673, 674, 1340, 1343, 1755, 1813, 1816, 1829, 1859, 2866
     };
     return ids.contains(id);
 }

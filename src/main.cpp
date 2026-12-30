@@ -74,8 +74,9 @@ protected:
     }
 
     void finish(autodeco::Result const& result) {
-        if (result.ok) this->onClose(nullptr);
         FLAlertLayer::create("Auto Deco", result.message, "OK")->show();
+        // Closing destroys this popup and its buttons, so it has to come last.
+        if (result.ok) this->onClose(nullptr);
     }
 };
 
