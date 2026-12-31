@@ -4,9 +4,12 @@
 namespace autodeco {
 
 struct Settings {
-    bool darkFill;
-    bool hazardGlow;
-    bool darkBackground;
+    bool fill;
+    bool patterns;
+    bool spikeGlow;
+    bool groundGlow;
+    bool blackBackground;
+    int color; // index into kPresets
 };
 
 struct Result {

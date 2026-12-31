@@ -4,7 +4,11 @@ The simplest mod for Auto Deco. Version 0.0.1 (alpha), Android, Geometry Dash 2.
 
 ## Use
 
-Open a level in the editor, press pause, then **Auto Deco → Decorate**. **Remove** deletes the decoration.
+Open a level in the editor, press pause, then **Auto Deco**. Pick the main color and press **Decorate**.
+To change the color, pick another one and press **Decorate** again. **Remove** deletes the decoration.
+
+Colors: Purple, Pink, Red, Orange, Yellow, Green, Cyan, Blue. Options: block fill, patterns, spike glow,
+ground glow, black background.
 
 The decoration is placed on editor layer 99 and uses color channels 981-990.
 

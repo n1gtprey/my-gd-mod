@@ -3,11 +3,13 @@
 
 #include <Geode/Geode.hpp>
 #include <Geode/binding/ColorAction.hpp>
+#include <Geode/binding/ColorActionSprite.hpp>
 #include <Geode/binding/EditorUI.hpp>
 #include <Geode/binding/GJEffectManager.hpp>
 #include <Geode/binding/GJSpriteColor.hpp>
 #include <Geode/binding/GameObject.hpp>
 #include <Geode/binding/LevelEditorLayer.hpp>
+#include <Geode/binding/LevelSettingsObject.hpp>
 
 #include <cmath>
 #include <unordered_set>
@@ -18,7 +20,7 @@ namespace autodeco {
 namespace {
 
 // Channels 981-986 colour the decoration. 987-990 remember the level's old colours.
-constexpr int kFirstChannel = TopCore;
+constexpr int kFirstChannel = Core;
 constexpr int kLastDecoChannel = Fill;
 constexpr int kFirstBackup = 987;
 constexpr int kLastChannel = 990;
@@ -74,63 +76,96 @@ void refresh(LevelEditorLayer* editor) {
     editor->m_editorUI->updateObjectInfoLabel();
 }
 
+// The managers that hold the level's color channels: the one that draws and the one that
+// gets saved. Usually they are the same object.
+std::vector<GJEffectManager*> colorManagers(LevelEditorLayer* editor) {
+    std::vector<GJEffectManager*> out;
+    auto settings = editor->m_levelSettings;
+    if (settings && settings->m_effectManager) out.push_back(settings->m_effectManager);
+    if (editor->m_effectManager && (out.empty() || out.front() != editor->m_effectManager)) {
+        out.push_back(editor->m_effectManager);
+    }
+    return out;
+}
+
 ColorAction* channel(LevelEditorLayer* editor, int id) {
-    return editor->m_effectManager ? editor->m_effectManager->getColorAction(id) : nullptr;
+    auto managers = colorManagers(editor);
+    return managers.empty() ? nullptr : managers.front()->getColorAction(id);
 }
 
-void paint(ColorAction* action, ccColor3B color) {
-    action->m_color = color;
-    action->m_fromColor = color;
-    action->m_toColor = color;
-    action->m_duration = 0.f;
-    action->m_copyID = 0;
-    action->m_playerColor = 0;
-    action->m_fromOpacity = 1.f;
-    action->m_toOpacity = 1.f;
-    action->m_currentOpacity = 1.f;
-}
+// A channel has two halves: the setting that is saved with the level (ColorAction) and the
+// color that objects are drawn with right now (ColorActionSprite). Both have to be set.
+void paint(LevelEditorLayer* editor, int id, ccColor3B color, bool blending = false) {
+    for (auto manager : colorManagers(editor)) {
+        auto action = manager->getColorAction(id);
+        if (!action) action = ColorAction::create();
+        if (!action) continue;
+        action->m_colorID = id;
+        manager->setColorAction(action, id);
 
-void setupDecoChannels(LevelEditorLayer* editor) {
-    struct Entry { int id; ccColor3B color; bool blending; };
-    Entry const entries[] = {
-        {TopCore, {225, 255, 255}, false},
-        {TopGlow, {0, 210, 255}, true},
-        {SideCore, {255, 215, 255}, false},
-        {SideGlow, {230, 40, 255}, true},
-        {HazardGlow, {255, 30, 110}, true},
-        {Fill, {10, 7, 24}, false},
-    };
-    for (auto const& entry : entries) {
-        if (auto action = channel(editor, entry.id)) {
-            paint(action, entry.color);
-            action->m_blending = entry.blending;
+        action->m_color = color;
+        action->m_fromColor = color;
+        action->m_toColor = color;
+        action->m_duration = 0.f;
+        action->m_blending = blending;
+        action->m_copyID = 0;
+        action->m_playerColor = 0;
+        action->m_fromOpacity = 1.f;
+        action->m_toOpacity = 1.f;
+        action->m_currentOpacity = 1.f;
+
+        for (auto sprite : {manager->getColorSprite(id), action->m_colorSprite}) {
+            if (!sprite) continue;
+            sprite->m_color = color;
+            sprite->m_opacity = 255.f;
         }
     }
 }
 
-// A backup channel with blending turned on is one that holds a saved colour.
-void darkenLevel(LevelEditorLayer* editor) {
-    ccColor3B const dark[] = {{12, 8, 30}, {16, 10, 40}, {150, 240, 255}, {26, 14, 60}};
+ccColor3B toColor(Rgb c) {
+    return {c.r, c.g, c.b};
+}
+
+void setupDecoChannels(LevelEditorLayer* editor, Rgb base) {
+    paint(editor, Core, toColor(whiten(base, .88)));
+    paint(editor, Glow, toColor(base));
+    paint(editor, Shade, toColor(base));
+    paint(editor, Tint, toColor(whiten(base, .5)));
+    paint(editor, HazardGlow, toColor(base));
+    paint(editor, Fill, toColor(whiten(base, .97)));
+}
+
+// A backup channel with blending turned on is one that holds a saved color.
+void blackenLevel(LevelEditorLayer* editor, Rgb base) {
+    ccColor3B const colors[] = {{0, 0, 0}, {0, 0, 0}, toColor(whiten(base, .88)), {0, 0, 0}};
     for (int i = 0; i < 4; ++i) {
         auto target = channel(editor, kLevelChannels[i]);
         auto backup = channel(editor, kFirstBackup + i);
-        if (!target || !backup) continue;
-        if (!backup->m_blending) {
-            paint(backup, target->m_fromColor);
-            backup->m_blending = true;
+        if (target && (!backup || !backup->m_blending)) {
+            paint(editor, kFirstBackup + i, target->m_fromColor, true);
         }
-        paint(target, dark[i]);
+        paint(editor, kLevelChannels[i], colors[i]);
     }
 }
 
 void restoreLevel(LevelEditorLayer* editor) {
     for (int i = 0; i < 4; ++i) {
-        auto target = channel(editor, kLevelChannels[i]);
         auto backup = channel(editor, kFirstBackup + i);
-        if (!target || !backup || !backup->m_blending) continue;
-        paint(target, backup->m_fromColor);
-        backup->m_blending = false;
+        if (!backup || !backup->m_blending) continue;
+        paint(editor, kLevelChannels[i], backup->m_fromColor);
+        paint(editor, kFirstBackup + i, {255, 255, 255}); // back to an unused channel
     }
+}
+
+void showColors(LevelEditorLayer* editor) {
+    if (editor->m_effectManager) editor->m_effectManager->processColors();
+    editor->updateLevelColors();
+}
+
+bool colorsWillBeSaved(LevelEditorLayer* editor) {
+    if (!editor->m_levelSettings) return false;
+    std::string save = editor->m_levelSettings->getSaveString();
+    return save.find(fmt::format("6_{}_", static_cast<int>(Core))) != std::string::npos;
 }
 
 Input collect(LevelEditorLayer* editor, double groundY) {
@@ -202,8 +237,9 @@ Result decorate(Settings const& settings) {
         return {false, "Nothing to decorate: place some blocks first."};
     }
 
-    Options options{settings.darkFill, settings.hazardGlow};
+    Options options{settings.fill, settings.patterns, settings.spikeGlow, settings.groundGlow};
     auto pieces = buildNeon(input, options);
+    auto base = kPresets[std::clamp<int>(settings.color, 0, kPresets.size() - 1)].color;
 
     size_t kept = 0;
     for (auto object : allObjects(editor)) kept += !isDecoObject(object);
@@ -213,13 +249,18 @@ Result decorate(Settings const& settings) {
     }
 
     removeOld(editor);
-    setupDecoChannels(editor);
-    if (settings.darkBackground) darkenLevel(editor);
+    setupDecoChannels(editor, base);
+    if (settings.blackBackground) blackenLevel(editor, base);
     else restoreLevel(editor);
     editor->createObjectsFromString(serialize(pieces, yOffset), true, true);
+    showColors(editor);
     refresh(editor);
 
-    return {true, fmt::format("Done: {} decoration objects added.", pieces.size())};
+    auto message = fmt::format("Done: {} decoration objects added.", pieces.size());
+    if (!colorsWillBeSaved(editor)) {
+        message += " Warning: the colors may not be saved. Check channels 981-986 after reopening the level.";
+    }
+    return {true, message};
 }
 
 Result removeDecoration() {
@@ -227,6 +268,7 @@ Result removeDecoration() {
     if (!editor) return {false, "Open a level in the editor first."};
     auto count = removeOld(editor);
     restoreLevel(editor);
+    showColors(editor);
     refresh(editor);
     if (count == 0) return {false, "There is no Auto Deco decoration here."};
     return {true, fmt::format("Removed {} decoration objects.", count)};
